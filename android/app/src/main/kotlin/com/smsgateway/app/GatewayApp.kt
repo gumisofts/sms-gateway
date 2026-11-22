@@ -60,6 +60,12 @@ class AppContainer(context: Context) {
     val api = GatewayApi(httpClient)
     val registrar = NodeRegistrar(settings, api, deviceStatus)
 
-    fun newDispatcher() = SmsDispatcher(messages, smsSender, rateLimiter)
+    fun newDispatcher() = SmsDispatcher(
+        messages,
+        smsSender,
+        rateLimiter,
+        activeSims = { simManager.activeSims().map { it.subscriptionId to it.slot } },
+        defaultSubscriptionId = simManager::defaultSmsSubscriptionId,
+    )
     fun newGatewayClient() = GatewayClient(settings, httpClient, messages, deviceStatus)
 }

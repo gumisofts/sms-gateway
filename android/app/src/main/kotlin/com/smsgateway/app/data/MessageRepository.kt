@@ -23,11 +23,17 @@ class MessageRepository(
     private val dao = db.messageDao()
 
     fun observeRecent(limit: Int = 50): Flow<List<OutboundMessage>> = dao.observeRecent(limit)
-    fun observeEarliestQueued(): Flow<Long?> = dao.observeEarliestQueued()
+    fun observeEarliestQueued(lane: SendLane): Flow<Long?> = when (lane) {
+        is SendLane.Sim -> dao.observeEarliestQueuedOnSim(lane.subscriptionId, lane.slot, lane.isDefault)
+        is SendLane.Rest -> dao.observeEarliestQueuedOnNoSim(lane.subscriptionIds, lane.slots, lane.hasDefault)
+    }
     fun observeUnreported(): Flow<List<OutboundMessage>> = dao.observeUnreported()
     fun observeQueueDepth(): Flow<Int> = dao.observeQueueDepth()
     suspend fun queueDepth(): Int = dao.queueDepth()
-    suspend fun nextDue(): OutboundMessage? = dao.nextDue(clock())
+    suspend fun nextDue(lane: SendLane): OutboundMessage? = when (lane) {
+        is SendLane.Sim -> dao.nextDueOnSim(clock(), lane.subscriptionId, lane.slot, lane.isDefault)
+        is SendLane.Rest -> dao.nextDueOnNoSim(clock(), lane.subscriptionIds, lane.slots, lane.hasDefault)
+    }
     suspend fun markReported(id: String, status: MessageStatus) = dao.markReported(id, status)
 
     /** Test-send path: never reported to a backend. */

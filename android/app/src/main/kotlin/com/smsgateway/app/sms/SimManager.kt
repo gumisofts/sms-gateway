@@ -33,6 +33,10 @@ class SimManager(private val context: Context) {
         }
     }
 
+    /** The system's default SMS subscription, or null if there is none ("ask every time"). */
+    fun defaultSmsSubscriptionId(): Int? =
+        SubscriptionManager.getDefaultSmsSubscriptionId().takeIf { it != SubscriptionManager.INVALID_SUBSCRIPTION_ID }
+
     /** Resolves a message's SIM choice. Returns null for "use the system default SIM". */
     fun resolveSubscriptionId(subscriptionId: Int?, slot: Int?): Int? {
         if (subscriptionId != null) return subscriptionId
