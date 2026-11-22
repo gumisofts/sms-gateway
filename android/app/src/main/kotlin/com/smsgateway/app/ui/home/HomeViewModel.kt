@@ -8,7 +8,10 @@ import com.smsgateway.app.data.Settings
 import com.smsgateway.app.gateway.GatewayApiException
 import com.smsgateway.app.gateway.GatewayStatus
 import com.smsgateway.app.service.GatewayService
+import com.smsgateway.app.sms.DefaultSmsApp
 import com.smsgateway.app.sms.SimInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.smsgateway.app.sms.SmsLimitStatus
 import com.smsgateway.app.ui.connect.toMessage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -94,6 +97,19 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
             container.settings.clearCredentials()
             container.settings.setLocalMode(false)
             transient.value = false to null
+        }
+    }
+
+    /** Deletes the phone's sent-SMS history (only possible as the default SMS app). */
+    fun clearSentHistory() {
+        viewModelScope.launch {
+            val msg = try {
+                val deleted = withContext(Dispatchers.IO) { DefaultSmsApp.clearSentHistory(context) }
+                "Deleted $deleted sent message(s) from the phone's history"
+            } catch (e: RuntimeException) {
+                "Could not clear history: ${e.message}"
+            }
+            transient.update { it.first to msg }
         }
     }
 

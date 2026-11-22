@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smsgateway.app.data.MessageStatus
 import com.smsgateway.app.data.OutboundMessage
+import com.smsgateway.app.sms.DefaultSmsApp
 import com.smsgateway.app.ui.ignoringBatteryOptimizations
 import com.smsgateway.app.ui.missingPermissions
 import com.smsgateway.app.ui.permissionLabel
@@ -66,6 +67,8 @@ fun HomeScreen(viewModel: HomeViewModel) {
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }
     val batteryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+    val defaultSmsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+    val isDefaultSms = remember(refresh) { DefaultSmsApp.isDefault(context) }
     var confirmChange by rememberSaveable { mutableStateOf(false) }
 
     if (confirmChange) {
@@ -129,6 +132,14 @@ fun HomeScreen(viewModel: HomeViewModel) {
         }
 
         item { SmsLimitCard(state.smsLimit.raised == true, viewModel::applySmsLimit) }
+        item {
+            DefaultSmsCard(
+                isDefault = isDefaultSms,
+                onMakeDefault = { defaultSmsLauncher.launch(DefaultSmsApp.requestIntent(context)) },
+                onChangeDefault = { context.startActivity(DefaultSmsApp.settingsIntent()) },
+                onClearHistory = viewModel::clearSentHistory,
+            )
+        }
         item { SimsCard(state) }
         item { TestSendCard(state, viewModel) }
         item { SettingsCard(state.settings.ratePerMinute, viewModel::setRate) }
@@ -153,6 +164,42 @@ private fun SmsLimitCard(raised: Boolean, onApply: () -> Unit) {
                     color = MaterialTheme.colorScheme.error,
                 )
                 OutlinedButton(onClick = onApply) { Text("Re-check / Apply") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DefaultSmsCard(isDefault: Boolean, onMakeDefault: () -> Unit, onChangeDefault: () -> Unit, onClearHistory: () -> Unit) {
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Delete sent history?") },
+            text = { Text("Deletes every sent SMS stored on this phone, including ones you sent yourself. This cannot be undone.") },
+            confirmButton = { TextButton(onClick = { confirmClear = false; onClearHistory() }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Message history", style = MaterialTheme.typography.titleMedium)
+            if (isDefault) {
+                Text("Default SMS app: messages the gateway sends are not saved on this phone.", color = Color(0xFF2E7D32))
+                Text(
+                    "Incoming SMS are saved to the inbox and shown as notifications. MMS is not supported.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { confirmClear = true }) { Text("Delete sent history") }
+                    TextButton(onClick = onChangeDefault) { Text("Change default app") }
+                }
+            } else {
+                Text(
+                    "Android saves every message the gateway sends in this phone's Messages app. " +
+                        "On a dedicated bulk phone, make the gateway the default SMS app to stop that.",
+                )
+                OutlinedButton(onClick = onMakeDefault) { Text("Make default SMS app") }
             }
         }
     }
