@@ -46,6 +46,7 @@ class SmsMessageSerializer(serializers.ModelSerializer):
             "dispatched_at",
             "acked_at",
             "sent_at",
+            "sent_unconfirmed",
             "delivered_at",
             "failed_at",
         ]

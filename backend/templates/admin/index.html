@@ -59,6 +59,42 @@
         </div>
     {% endif %}
 
+    {% if active_batches %}
+        {% component "unfold/components/card.html" with title="Bulk sends in progress" description="Totals since each bulk send started; these do not reset at midnight" %}
+            <div class="overflow-x-auto -mx-6 -mb-6">
+                <table class="w-full border-separate border-spacing-none">
+                    <thead>
+                        <tr class="bg-base-50 dark:bg-white/[.02]">
+                            <th class="border-b border-base-200 dark:border-base-800 font-semibold px-6 py-2 text-left">Bulk send</th>
+                            <th class="border-b border-base-200 dark:border-base-800 font-semibold px-3 py-2 text-left w-1/3">Progress</th>
+                            <th class="border-b border-base-200 dark:border-base-800 font-semibold px-3 py-2 text-left">Sent</th>
+                            <th class="border-b border-base-200 dark:border-base-800 font-semibold px-3 py-2 text-left">Delivered</th>
+                            <th class="border-b border-base-200 dark:border-base-800 font-semibold px-3 py-2 text-left">Failed</th>
+                            <th class="border-b border-base-200 dark:border-base-800 font-semibold px-6 py-2 text-left">Waiting</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in active_batches %}
+                            <tr>
+                                <td class="border-b border-base-200 dark:border-base-800 px-6 py-2">
+                                    <a class="text-primary-600 dark:text-primary-500" href="{{ row.url }}">{{ row.batch.name }}</a>
+                                    <div class="text-xs text-font-subtle-light dark:text-font-subtle-dark">started {{ row.batch.created_at|date:"d M H:i" }} · {{ row.batch.total }} recipients</div>
+                                </td>
+                                <td class="border-b border-base-200 dark:border-base-800 px-3 py-2">
+                                    {% component "unfold/components/progress.html" with value=row.pct description=row.progress_text %}{% endcomponent %}
+                                </td>
+                                <td class="border-b border-base-200 dark:border-base-800 px-3 py-2 tabular-nums">{{ row.sent }}</td>
+                                <td class="border-b border-base-200 dark:border-base-800 px-3 py-2 tabular-nums">{{ row.delivered }} <span class="text-xs text-font-subtle-light dark:text-font-subtle-dark">({{ row.delivery_rate }})</span></td>
+                                <td class="border-b border-base-200 dark:border-base-800 px-3 py-2 tabular-nums">{{ row.failed }}</td>
+                                <td class="border-b border-base-200 dark:border-base-800 px-6 py-2 tabular-nums">{{ row.waiting }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endcomponent %}
+    {% endif %}
+
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
         {% for kpi in kpis %}
             {% component "unfold/components/card.html" %}
@@ -78,7 +114,7 @@
         {% endfor %}
     </div>
 
-    {% component "unfold/components/card.html" with title="Last 24 hours" description="Messages by creation hour" %}
+    {% component "unfold/components/card.html" with title="Last 24 hours" description="Messages sent and failed per hour" %}
         {% component "unfold/components/chart/bar.html" with data=chart height=320 %}{% endcomponent %}
     {% endcomponent %}
 

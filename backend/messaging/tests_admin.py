@@ -10,7 +10,7 @@ from django.utils import timezone
 from nodes.factories import make_node, make_user
 from nodes.models import NodeSim
 
-from .models import ApiKey, SmsMessage, Status
+from .models import ApiKey, SmsBatch, SmsMessage, Status
 from .tests import make_message
 
 
@@ -28,9 +28,20 @@ class AdminTests(TestCase):
         self.sim1.save()
         owner = make_user()
         now = timezone.now()
-        for status in (Status.DELIVERED, Status.SENT, Status.FAILED, Status.PENDING):
+        times = {
+            Status.DELIVERED: {"sent_at": now, "delivered_at": now},
+            Status.SENT: {"sent_at": now},
+            Status.FAILED: {"failed_at": now},
+            Status.PENDING: {},
+        }
+        for status, at in times.items():
             make_message(
-                owner, node=self.node, sim=self.sim0, status=status, dispatched_at=now
+                owner,
+                node=self.node,
+                sim=self.sim0,
+                status=status,
+                dispatched_at=now,
+                **at,
             )
 
     def get(self, name, *args):
@@ -53,6 +64,49 @@ class AdminTests(TestCase):
             self.assertIn(text, html)
         self.assertEqual(response.context["stats"]["sent"], 2)
         self.assertEqual(response.context["stats"]["failed"], 1)
+
+    def test_dashboard_counts_old_bulk_still_sending_today(self):
+        """A bulk send created yesterday keeps counting today (by sent/delivered time)."""
+        SmsMessage.objects.all().delete()
+        now = timezone.now()
+        yesterday = now - timedelta(days=1)
+        batch = SmsBatch.objects.create(
+            name="Promo", body="Hi", created_by=self.admin, total=5
+        )
+        rows = [
+            (Status.DELIVERED, {"sent_at": now, "delivered_at": now}),
+            (Status.SENT, {"sent_at": now}),
+            (Status.SENT, {"sent_at": yesterday}),  # went out yesterday
+            (Status.FAILED, {"failed_at": now}),
+            (Status.PENDING, {}),
+        ]
+        for status, at in rows:
+            m = make_message(self.admin, batch=batch, status=status, **at)
+            SmsMessage.objects.filter(pk=m.pk).update(created_at=yesterday)
+
+        response = self.get("admin:index")
+        stats = response.context["stats"]
+        self.assertEqual(stats["sent"], 2)
+        self.assertEqual(stats["delivered"], 1)
+        self.assertEqual(stats["failed"], 1)
+        self.assertEqual(stats["total"], 0)  # none created today
+        self.assertEqual(stats["pending"], 1)
+
+        (row,) = response.context["active_batches"]
+        self.assertEqual(row["batch"], batch)
+        self.assertEqual(
+            (row["sent"], row["delivered"], row["failed"], row["waiting"]),
+            (3, 1, 1, 1),
+        )
+        self.assertEqual(row["pct"], 80)
+        self.assertIn("Bulk sends in progress", response.content.decode())
+
+    def test_finished_bulk_is_not_in_progress(self):
+        batch = SmsBatch.objects.create(
+            name="Done", body="Hi", created_by=self.admin, total=1
+        )
+        make_message(self.admin, batch=batch, status=Status.DELIVERED)
+        self.assertEqual(self.get("admin:index").context["active_batches"], [])
 
     def test_dashboard_empty(self):
         SmsMessage.objects.all().delete()

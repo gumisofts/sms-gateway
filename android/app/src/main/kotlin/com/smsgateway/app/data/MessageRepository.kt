@@ -12,7 +12,8 @@ enum class EnqueueResult { ACCEPTED, DUPLICATE, QUEUE_FULL }
  * concurrent broadcast results for multipart messages are aggregated safely.
  *
  * Lifecycle: QUEUED -> SENDING -> SENT -> DELIVERED, with SENDING -> QUEUED (retry) and
- * SENDING/SENT -> FAILED as the other edges.
+ * SENDING/SENT -> FAILED as the other edges. SENDING -> SENT_UNCONFIRMED when the platform's result
+ * does not arrive in time; a late result then moves it to SENT, DELIVERED or FAILED.
  */
 class MessageRepository(
     private val db: AppDatabase,
@@ -80,7 +81,7 @@ class MessageRepository(
 
     /** One part of a (multipart) message got its "sent" broadcast. */
     suspend fun onPartSent(id: String, attempt: Int, ok: Boolean, code: Int) = db.withTransaction {
-        val m = dao.get(id)?.takeIf { it.status == MessageStatus.SENDING && it.attempts == attempt } ?: return@withTransaction
+        val m = dao.get(id)?.takeIf { it.status in AWAITING_SENT && it.attempts == attempt } ?: return@withTransaction
         var u = m.copy(
             partsReported = m.partsReported + 1,
             partsOk = m.partsOk + if (ok) 1 else 0,
@@ -92,7 +93,10 @@ class MessageRepository(
                 val sent = u.copy(status = MessageStatus.SENT, errorCode = null, errorMessage = null)
                 if (sent.partsDelivered >= sent.partsTotal) sent.copy(status = MessageStatus.DELIVERED) else sent
             } else {
-                resolveFailure(u.copy(errorMessage = RetryPolicy.describe(u.errorCode ?: -2)), u.errorCode ?: RetryPolicy.ERR_EXCEPTION)
+                val failed = u.copy(errorMessage = RetryPolicy.describe(u.errorCode ?: -2))
+                // Already reported as sent: a retry now would be a surprise resend, so just fail it.
+                if (m.status == MessageStatus.SENT_UNCONFIRMED) failed.copy(status = MessageStatus.FAILED)
+                else resolveFailure(failed, u.errorCode ?: RetryPolicy.ERR_EXCEPTION)
             }
         }
         dao.update(u)
@@ -104,31 +108,50 @@ class MessageRepository(
         val now = clock()
         when (cls) {
             DeliveryClass.PENDING -> Unit
-            DeliveryClass.FAILED -> if (m.status == MessageStatus.SENT || m.status == MessageStatus.SENDING) {
+            DeliveryClass.FAILED -> if (m.status in AWAITING_DELIVERY) {
                 dao.update(m.copy(status = MessageStatus.FAILED, errorMessage = "DELIVERY_FAILED", updatedAt = now))
             }
-            DeliveryClass.DELIVERED -> {
+            DeliveryClass.DELIVERED -> if (m.status in AWAITING_DELIVERY) {
+                // A delivery report proves the part went out even if its "sent" result never arrived.
                 val delivered = m.partsDelivered + 1
-                val done = m.status == MessageStatus.SENT && delivered >= m.partsTotal.coerceAtLeast(1)
-                dao.update(m.copy(partsDelivered = delivered, status = if (done) MessageStatus.DELIVERED else m.status, updatedAt = now))
+                val u = m.copy(partsDelivered = delivered, updatedAt = now)
+                dao.update(
+                    if (delivered >= m.partsTotal.coerceAtLeast(1)) u.copy(status = MessageStatus.DELIVERED, errorCode = null, errorMessage = null) else u,
+                )
             }
         }
     }
 
     /**
-     * Messages stuck in SENDING (process died before the result broadcast). They are failed rather
-     * than retried: the SMS may already have left the phone and a resend would duplicate it.
+     * Messages in SENDING whose platform result has not arrived within [olderThanMs]. Results can be
+     * lost or held up for days (process death, or a jammed system broadcast queue), so this runs
+     * periodically, not just at start. Never retried: the SMS may already have left the phone.
+     *
+     * - Handed to SmsManager (parts known): SENT_UNCONFIRMED. A late result still updates it.
+     * - Never handed over (process died between claim and send): FAILED / STALE_SENDING.
      */
-    suspend fun recoverStale(olderThanMs: Long = 5 * 60_000): Int = db.withTransaction {
+    suspend fun expireSending(olderThanMs: Long = SEND_RESULT_TIMEOUT_MS): Int = db.withTransaction {
         val now = clock()
         val stale = dao.staleSending(now - olderThanMs)
         stale.forEach {
-            dao.update(it.copy(status = MessageStatus.FAILED, errorCode = RetryPolicy.ERR_STALE, errorMessage = "STALE_SENDING", updatedAt = now))
+            dao.update(
+                if (it.partsTotal > 0) {
+                    it.copy(status = MessageStatus.SENT_UNCONFIRMED, updatedAt = now)
+                } else {
+                    it.copy(status = MessageStatus.FAILED, errorCode = RetryPolicy.ERR_STALE, errorMessage = "STALE_SENDING", updatedAt = now)
+                },
+            )
         }
         stale.size
     }
 
     suspend fun pruneFinished(olderThanMs: Long = 7 * 24 * 3_600_000L) = dao.deleteFinishedBefore(clock() - olderThanMs)
+
+    companion object {
+        const val SEND_RESULT_TIMEOUT_MS = 5 * 60_000L
+        private val AWAITING_SENT = setOf(MessageStatus.SENDING, MessageStatus.SENT_UNCONFIRMED)
+        private val AWAITING_DELIVERY = setOf(MessageStatus.SENDING, MessageStatus.SENT, MessageStatus.SENT_UNCONFIRMED)
+    }
 
     private fun resolveFailure(m: OutboundMessage, code: Int): OutboundMessage {
         val now = clock()

@@ -14,7 +14,7 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         container.appScope.launch {
             try {
-                if (container.settings.current().serviceEnabled) GatewayService.start(context.applicationContext)
+                KeepAlive.ensureRunning(context)
             } finally {
                 pending.finish()
             }

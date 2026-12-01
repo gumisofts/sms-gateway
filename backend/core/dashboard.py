@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from auth.roles import can_view_all
 from messaging.dispatch import day_start
-from messaging.models import IN_FLIGHT, SmsMessage, Status
+from messaging.models import IN_FLIGHT, SmsBatch, SmsMessage, Status
 from nodes.admin import sim_state
 from nodes.models import Node, NodeSim
 
@@ -26,13 +26,29 @@ def _pct(part, whole) -> str:
     return f"{100 * part / whole:.1f}%" if whole else "–"
 
 
+def _sent_since(since) -> Q:
+    """Went out since ``since``. A delivered message keeps its sent_at."""
+    return Q(status__in=[Status.SENT, Status.DELIVERED], sent_at__gte=since)
+
+
+def _failed_since(since) -> Q:
+    """Failed or expired since ``since`` (expiry sets no failed_at, only updated_at)."""
+    return Q(status=Status.FAILED, failed_at__gte=since) | Q(
+        status=Status.EXPIRED, updated_at__gte=since
+    )
+
+
 def _today_stats(base, today):
-    agg = base.filter(created_at__gte=today).aggregate(
-        total=Count("id"),
-        parts=Sum("parts"),
-        delivered=Count("id", filter=Q(status=Status.DELIVERED)),
-        sent=Count("id", filter=Q(status__in=[Status.SENT, Status.DELIVERED])),
-        failed=Count("id", filter=Q(status__in=[Status.FAILED, Status.EXPIRED])),
+    # Counted by when each thing happened, not when the message was created:
+    # a bulk send created yesterday that is still going counts towards today.
+    agg = base.aggregate(
+        total=Count("id", filter=Q(created_at__gte=today)),
+        parts=Sum("parts", filter=_sent_since(today)),
+        delivered=Count(
+            "id", filter=Q(status=Status.DELIVERED, delivered_at__gte=today)
+        ),
+        sent=Count("id", filter=_sent_since(today)),
+        failed=Count("id", filter=_failed_since(today)),
     )
     agg["parts"] = agg["parts"] or 0
     # Waiting / in flight right now, whenever they were created.
@@ -44,37 +60,31 @@ def _today_stats(base, today):
     return agg
 
 
-def _hourly_chart(base, now):
-    start = (now - timedelta(hours=23)).replace(minute=0, second=0, microsecond=0)
+def _per_hour(qs, field, start) -> dict:
     rows = (
-        base.filter(created_at__gte=start)
-        .annotate(hour=TruncHour("created_at"))
+        qs.filter(**{f"{field}__gte": start})
+        .annotate(hour=TruncHour(field))
         .values("hour")
-        .annotate(
-            ok=Count("id", filter=Q(status__in=[Status.SENT, Status.DELIVERED])),
-            failed=Count("id", filter=Q(status__in=[Status.FAILED, Status.EXPIRED])),
-            other=Count(
-                "id",
-                filter=~Q(
-                    status__in=[
-                        Status.SENT,
-                        Status.DELIVERED,
-                        Status.FAILED,
-                        Status.EXPIRED,
-                    ]
-                ),
-            ),
-        )
+        .annotate(c=Count("id"))
     )
-    by_hour = {timezone.localtime(r["hour"]).strftime("%d %H"): r for r in rows}
-    labels, ok, failed, other = [], [], [], []
+    return {timezone.localtime(r["hour"]).strftime("%d %H"): r["c"] for r in rows}
+
+
+def _hourly_chart(base, now):
+    """Activity per hour: each message counts in the hour it was sent / failed."""
+    start = (now - timedelta(hours=23)).replace(minute=0, second=0, microsecond=0)
+    sent = _per_hour(
+        base.filter(status__in=[Status.SENT, Status.DELIVERED]), "sent_at", start
+    )
+    failed = _per_hour(base.filter(status=Status.FAILED), "failed_at", start)
+    expired = _per_hour(base.filter(status=Status.EXPIRED), "updated_at", start)
+    labels, ok, bad = [], [], []
     for i in range(24):
         hour = timezone.localtime(start + timedelta(hours=i))
-        row = by_hour.get(hour.strftime("%d %H"), {})
+        key = hour.strftime("%d %H")
         labels.append(hour.strftime("%H:00"))
-        ok.append(row.get("ok", 0))
-        failed.append(row.get("failed", 0))
-        other.append(row.get("other", 0))
+        ok.append(sent.get(key, 0))
+        bad.append(failed.get(key, 0) + expired.get(key, 0))
     return json.dumps(
         {
             "labels": labels,
@@ -86,17 +96,49 @@ def _hourly_chart(base, now):
                 },
                 {
                     "label": "Failed / expired",
-                    "data": failed,
+                    "data": bad,
                     "backgroundColor": "#ef4444",
-                },
-                {
-                    "label": "Pending / in flight",
-                    "data": other,
-                    "backgroundColor": "#94a3b8",
                 },
             ],
         }
     )
+
+
+def _active_batches(request):
+    """Bulk sends with messages still waiting, with all-time progress (no day reset)."""
+    waiting = Q(messages__status__in=[Status.PENDING, *IN_FLIGHT])
+    qs = SmsBatch.objects.annotate(
+        _waiting=Count("messages", filter=waiting),
+        _sent=Count(
+            "messages", filter=Q(messages__status__in=[Status.SENT, Status.DELIVERED])
+        ),
+        _delivered=Count("messages", filter=Q(messages__status=Status.DELIVERED)),
+        _failed=Count(
+            "messages",
+            filter=Q(
+                messages__status__in=[Status.FAILED, Status.EXPIRED, Status.CANCELLED]
+            ),
+        ),
+    ).filter(_waiting__gt=0)
+    if not can_view_all(request.user):
+        qs = qs.filter(created_by=request.user)
+    rows = []
+    for b in qs.order_by("created_at")[:20]:
+        done = b._sent + b._failed
+        rows.append(
+            {
+                "batch": b,
+                "sent": b._sent,
+                "delivered": b._delivered,
+                "failed": b._failed,
+                "waiting": b._waiting,
+                "pct": min(round(100 * done / b.total), 100) if b.total else 0,
+                "progress_text": f"{done} / {b.total} done",
+                "delivery_rate": _pct(b._delivered, b._sent),
+                "url": reverse("admin:messaging_smsbatch_change", args=[b.pk]),
+            }
+        )
+    return rows
 
 
 def _sims(now, today):
@@ -108,14 +150,14 @@ def _sims(now, today):
             delivered=Count(
                 "messages",
                 filter=Q(
-                    messages__dispatched_at__gte=today,
+                    messages__delivered_at__gte=today,
                     messages__status=Status.DELIVERED,
                 ),
             ),
             failed=Count(
                 "messages",
                 filter=Q(
-                    messages__dispatched_at__gte=today,
+                    messages__failed_at__gte=today,
                     messages__status=Status.FAILED,
                 ),
             ),
@@ -217,6 +259,7 @@ def dashboard_callback(request, context):
                 },
             ],
             "chart": _hourly_chart(base, now),
+            "active_batches": _active_batches(request),
             "scoped": scoped,
             "can_bulk_send": request.user.has_perm("messaging.add_smsbatch"),
             "bulk_url": reverse("admin:messaging_smsbatch_add"),

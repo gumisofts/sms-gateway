@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -20,6 +21,8 @@ import com.smsgateway.app.R
 import com.smsgateway.app.gateway.ConnectionState
 import com.smsgateway.app.gateway.GatewayClient
 import com.smsgateway.app.gateway.GatewayStatus
+import com.smsgateway.app.util.superviseForever
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +33,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Foreground service that keeps the backend connection open and drains the SMS queue. */
+/**
+ * Foreground service that keeps the backend connection open and drains the SMS queue.
+ *
+ * Every long-running loop restarts itself after an unexpected exception ([superviseForever]), and a
+ * stray exception elsewhere is logged instead of crashing the process. If the service is killed
+ * anyway, [KeepAlive] starts it again while the user has it switched on.
+ */
 class GatewayService : Service() {
     private var scope: CoroutineScope? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -53,24 +62,35 @@ class GatewayService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "smsgateway:service")
             .apply { acquire() } // released in onDestroy; keeps the socket + sender alive in doze-lite
 
-        val s = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        // Last resort for one-shot jobs; the loops below catch and restart on their own.
+        val onUncaught = CoroutineExceptionHandler { _, e -> Log.e(TAG, "Uncaught in gateway service", e) }
+        val s = CoroutineScope(SupervisorJob() + Dispatchers.Default + onUncaught)
         scope = s
         s.launch { container.smsLimit.apply() } // no-op unless WRITE_SECURE_SETTINGS was granted via adb
         val client = container.newGatewayClient()
         this.client = client
-        s.launch { client.run() }
+        s.launch { superviseForever("gateway client") { client.run() } }
         s.launch { client.state.collect { st -> _status.update { it.next(st, System.currentTimeMillis()) } } }
-        s.launch { container.newDispatcher().run() }
-        s.launch { container.settings.flow.collect { container.rateLimiter.perMinute = it.ratePerMinute } }
+        s.launch { superviseForever("dispatcher") { container.newDispatcher().run() } }
+        s.launch { superviseForever("rate setting") { container.settings.flow.collect { container.rateLimiter.perMinute = it.ratePerMinute } } }
         s.launch {
-            combine(client.state, container.messages.observeQueueDepth()) { state, depth -> NotificationText.describe(state, depth) }
-                .collect { text ->
-                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
-                }
+            superviseForever("notification") {
+                combine(client.state, container.messages.observeQueueDepth()) { state, depth -> NotificationText.describe(state, depth) }
+                    .collect { text ->
+                        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
+                    }
+            }
         }
         s.launch { container.messages.pruneFinished() }
         _running.value = true
+        KeepAlive.schedule(this)
         return START_STICKY
+    }
+
+    /** Some phones kill the service along with the task when the app is swiped away. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        KeepAlive.schedule(this, KeepAlive.SOON_MS)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -80,6 +100,8 @@ class GatewayService : Service() {
         _running.value = false
         client = null
         _status.update { it.next(ConnectionState.Stopped, System.currentTimeMillis()) }
+        // Comes back soon unless the user switched it off (KeepAlive checks the setting).
+        KeepAlive.schedule(this, KeepAlive.SOON_MS)
         super.onDestroy()
     }
 
@@ -104,6 +126,7 @@ class GatewayService : Service() {
     }
 
     companion object {
+        private const val TAG = "GatewayService"
         private const val CHANNEL_ID = "gateway_service"
         private const val NOTIFICATION_ID = 1
 

@@ -88,6 +88,8 @@ sealed class NodeMessage {
         val parts: Int? = null,
         /** Only on `failed`: parts the radio accepted. 0 = nothing went out, so another node may send it. */
         val partsSent: Int? = null,
+        /** Only on `sent`: true when the platform's "sent" result never arrived (see SENT_UNCONFIRMED). */
+        val unconfirmed: Boolean? = null,
     ) : NodeMessage()
 
     @Serializable

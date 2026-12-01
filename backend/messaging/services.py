@@ -237,6 +237,7 @@ def apply_node_status(node: Node, data: dict) -> bool:
         error_code=data.get("errorCode"),
         error_message=data.get("errorMessage") or "",
         at=_node_time(data.get("timestamp")),
+        unconfirmed=data.get("unconfirmed") is True,
     )
     if changed:
         message.save()

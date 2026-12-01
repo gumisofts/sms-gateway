@@ -112,6 +112,11 @@
             </intent-filter>
         </service>
 
+        <!-- Watchdog alarm that restarts the gateway if it was killed (service/KeepAlive.kt). -->
+        <receiver
+            android:name=".service.KeepAliveReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".service.BootReceiver"
             android:exported="true">

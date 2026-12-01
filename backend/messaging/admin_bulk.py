@@ -11,19 +11,18 @@ from django.urls import reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 from unfold.decorators import action, display
-from unfold.widgets import (
-    UnfoldAdminCheckboxSelectMultipleWidget,
-    UnfoldAdminFileFieldWidget,
-    UnfoldAdminSelect2MultipleWidget,
-    UnfoldAdminTextareaWidget,
-    UnfoldBooleanSwitchWidget,
-)
+from unfold.widgets import (UnfoldAdminCheckboxSelectMultipleWidget,
+                            UnfoldAdminFileFieldWidget,
+                            UnfoldAdminSelect2MultipleWidget,
+                            UnfoldAdminTextareaWidget,
+                            UnfoldBooleanSwitchWidget)
 
 from auth.roles import can_view_all
 from nodes.models import Node
 
 from . import bulk, services
-from .models import IN_FLIGHT, Contact, ContactGroup, SmsBatch, SmsMessage, Status
+from .models import (IN_FLIGHT, Contact, ContactGroup, SmsBatch, SmsMessage,
+                     Status)
 
 MAX_CSV_BYTES = 10 * 1024 * 1024
 
@@ -173,6 +172,7 @@ class SmsBatchAdmin(ModelAdmin):
         "created_by",
         "total",
         "display_progress",
+        "display_delivered",
         "display_waiting",
         "display_failed",
         "created_at",
@@ -317,6 +317,12 @@ class SmsBatchAdmin(ModelAdmin):
         if not obj.total:
             return "-"
         return f"{obj._done} / {obj.total} ({100 * obj._done // obj.total}%)"
+
+    @display(description="Delivered")
+    def display_delivered(self, obj):
+        if not obj._done:
+            return "0"
+        return f"{obj._delivered} ({100 * obj._delivered // obj._done}% of sent)"
 
     @display(description="Waiting")
     def display_waiting(self, obj):

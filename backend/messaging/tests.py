@@ -102,6 +102,39 @@ class StatusRuleTests(TestCase):
         self.assertEqual(self.current().status, Status.SENT)
         self.assertEqual(self.current().attempts, 2)
 
+    def test_unconfirmed_send_is_confirmed_by_a_late_result(self):
+        self.assertTrue(self.apply("sending"))
+        self.assertTrue(self.apply("sent", unconfirmed=True))
+        m = self.current()
+        self.assertEqual((m.status, m.sent_unconfirmed), (Status.SENT, True))
+        self.assertIsNotNone(m.sent_at)
+        self.assertFalse(self.apply("sent", unconfirmed=True))  # replay
+        self.assertTrue(self.apply("sent"))  # the late "sent" result
+        self.assertFalse(self.current().sent_unconfirmed)
+        self.assertFalse(self.apply("sent", unconfirmed=True))  # never goes back
+
+    def test_unconfirmed_send_then_delivered_or_failed(self):
+        self.assertTrue(self.apply("sent", unconfirmed=True))
+        self.assertTrue(self.apply("delivered"))
+        m = self.current()
+        self.assertEqual((m.status, m.sent_unconfirmed), (Status.DELIVERED, False))
+
+        other = make_message(node=self.node, status=Status.DISPATCHED)
+        data = {"id": str(other.id), "attempts": 1}
+        services.apply_node_status(self.node, {**data, "status": "sent", "unconfirmed": True})
+        self.assertTrue(
+            services.apply_node_status(
+                self.node, {**data, "status": "failed", "errorCode": 1, "partsSent": 0}
+            )
+        )
+        other.refresh_from_db()
+        # Reported as sent before: never handed to another node.
+        self.assertEqual(other.status, Status.FAILED)
+
+    def test_unconfirmed_must_be_true_literally(self):
+        self.assertTrue(self.apply("sent", unconfirmed="yes"))
+        self.assertFalse(self.current().sent_unconfirmed)
+
     def test_update_from_another_node_or_unknown_id_is_ignored(self):
         other = make_node()
         self.assertFalse(

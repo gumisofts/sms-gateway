@@ -104,6 +104,12 @@ moves a failed job to another node only when nothing left the phone: `partsSent`
 that do not send it) the message is a single part. It never does so for errorCode -3 (stale),
 `DELIVERY_FAILED`, or after `sent`. The failed node is not given that job id again.
 
+`unconfirmed` (optional bool, only with `sent`) is `true` when the node handed the message to
+Android but the platform's "sent" result did not come back within 5 minutes. Such results can be
+lost or held up for days, so the node does not wait on them: capacity (`queueDepth`) counts only
+queued messages. A late result still follows: `sent` without the flag confirms it, `delivered` or
+`failed` replace it. A job reported as `sent` is never moved to another node.
+
 `status` is one of `queued` (re-queued for retry), `sending`, `sent` (handed to the network),
 `failed`, `delivered` (carrier delivery report). Delivery is **at-least-once**: updates are
 persisted and re-sent after a reconnect, and intermediate states may be skipped if several changes
@@ -113,7 +119,7 @@ happen while offline (e.g. you may see `sent` straight after `queued`). The back
 
 `errorCode` is `SmsManager.RESULT_ERROR_*` (1 generic, 2 radio off, 3 null pdu, 4 no service,
 5 limit exceeded, ...) or a node-local negative code: -1 no SEND_SMS permission, -2 exception,
--3 stale (process died mid-send; not retried to avoid duplicates), -4 SIM unavailable.
+-3 stale (process died before handing the message to Android; not retried to avoid duplicates), -4 SIM unavailable.
 
 `heartbeat`: every 30s (default).
 
@@ -129,7 +135,7 @@ limit (`sms_outgoing_check_max_count` / `_interval_ms`; default ~30 per 30 min).
 when raised, `false` when still at the default, absent when unknown; `maxCount` / `intervalMs` are
 absent when unreadable or unset. When not raised, sends fail with errorCode 5 (limit exceeded).
 
-`signalLevel` is 0..4 or omitted. `queueDepth` counts locally queued + sending messages; use it for
+`signalLevel` is 0..4 or omitted. `queueDepth` counts locally queued messages (not ones already handed to Android); use it for
 load balancing across nodes.
 
 ## 3. Retry semantics on the node

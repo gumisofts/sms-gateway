@@ -41,6 +41,7 @@ def webhook_payload(message: SmsMessage) -> dict:
         "errorCode": message.error_code,
         "errorMessage": message.error_message or None,
         "sentAt": message.sent_at.isoformat() if message.sent_at else None,
+        "sentUnconfirmed": message.sent_unconfirmed,
         "deliveredAt": (
             message.delivered_at.isoformat() if message.delivered_at else None
         ),

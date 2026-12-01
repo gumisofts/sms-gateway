@@ -91,8 +91,10 @@ class SmsSender(
 
     private fun pending(action: String, id: String, attempt: Int, part: Int, count: Int): PendingIntent {
         val kind = if (action == SmsResultReceiver.ACTION_SENT) "sent" else "delivered"
-        val intent = Intent(action, Uri.parse("sms-gateway://msg/${Uri.encode(id)}/$attempt/$part/$kind"))
-            .setClass(context, SmsResultReceiver::class.java)
+        // Package-scoped implicit intent: matches only the receiver registered at runtime (the manifest
+        // entry has no intent filter), so it skips the ordered queue. See SmsResultReceiver.
+        val intent = Intent(action, Uri.parse("${SmsResultReceiver.SCHEME}://msg/${Uri.encode(id)}/$attempt/$part/$kind"))
+            .setPackage(context.packageName)
             .putExtra(SmsResultReceiver.EXTRA_ID, id)
             .putExtra(SmsResultReceiver.EXTRA_ATTEMPT, attempt)
             .putExtra(SmsResultReceiver.EXTRA_PART, part)

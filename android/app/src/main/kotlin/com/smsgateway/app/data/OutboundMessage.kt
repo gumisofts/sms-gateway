@@ -5,10 +5,18 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class MessageStatus {
-    QUEUED, SENDING, SENT, FAILED, DELIVERED;
+    QUEUED, SENDING, SENT, FAILED, DELIVERED,
+
+    /**
+     * Handed to the platform but no "sent" result came back in time (see
+     * [MessageRepository.expireSending]). Reported as `sent` with `unconfirmed: true`; a late result
+     * still moves it on.
+     */
+    SENT_UNCONFIRMED,
+    ;
 
     /** Wire name used in the backend protocol. */
-    val wire: String get() = name.lowercase()
+    val wire: String get() = if (this == SENT_UNCONFIRMED) "sent" else name.lowercase()
 }
 
 /** A persistent outbound SMS job. [id] is assigned by the backend (or `local-<uuid>` for test sends). */

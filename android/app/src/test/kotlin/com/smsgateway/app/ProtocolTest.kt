@@ -55,6 +55,9 @@ class ProtocolTest {
         assertTrue(su, !su.contains("parts"))
         val su2 = json.encodeToString(NodeMessage.serializer(), NodeMessage.StatusUpdate("j", "sent", 1, timestamp = 1L, parts = 2))
         assertTrue(su2, su2.contains("\"parts\":2"))
+        assertTrue(su, !su.contains("unconfirmed"))
+        val su3 = json.encodeToString(NodeMessage.serializer(), NodeMessage.StatusUpdate("j", "sent", 1, timestamp = 1L, unconfirmed = true))
+        assertTrue(su3, su3.contains("\"unconfirmed\":true"))
         val hb = json.encodeToString(
             NodeMessage.serializer(),
             NodeMessage.Heartbeat(1, false, null, emptyList(), 0, 20, 1L, SmsLimitInfo(raised = true)),

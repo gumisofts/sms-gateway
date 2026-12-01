@@ -65,10 +65,12 @@ interface MessageDao {
     @Query("UPDATE outbound_messages SET reportedStatus = :status WHERE id = :id")
     suspend fun markReported(id: String, status: MessageStatus)
 
-    @Query("SELECT COUNT(*) FROM outbound_messages WHERE status IN ('QUEUED', 'SENDING')")
+    // Only QUEUED counts: messages already handed to the platform must not block new jobs while
+    // their results are slow or lost (SENDING is bounded by expireSending anyway).
+    @Query("SELECT COUNT(*) FROM outbound_messages WHERE status = 'QUEUED'")
     fun observeQueueDepth(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM outbound_messages WHERE status IN ('QUEUED', 'SENDING')")
+    @Query("SELECT COUNT(*) FROM outbound_messages WHERE status = 'QUEUED'")
     suspend fun queueDepth(): Int
 
     @Query("SELECT * FROM outbound_messages WHERE status = 'SENDING' AND updatedAt < :before")
@@ -76,7 +78,7 @@ interface MessageDao {
 
     /** Housekeeping: drop old finished rows that have been reported. */
     @Query(
-        "DELETE FROM outbound_messages WHERE status IN ('SENT', 'DELIVERED', 'FAILED') AND updatedAt < :before " +
+        "DELETE FROM outbound_messages WHERE status IN ('SENT', 'SENT_UNCONFIRMED', 'DELIVERED', 'FAILED') AND updatedAt < :before " +
             "AND (reportable = 0 OR reportedStatus = status)",
     )
     suspend fun deleteFinishedBefore(before: Long): Int

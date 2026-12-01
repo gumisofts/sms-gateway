@@ -15,6 +15,7 @@ import com.smsgateway.app.sms.RateLimiter
 import com.smsgateway.app.sms.SimManager
 import com.smsgateway.app.sms.SmsDispatcher
 import com.smsgateway.app.sms.SmsLimitManager
+import com.smsgateway.app.sms.SmsResultReceiver
 import com.smsgateway.app.sms.SmsSender
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ class GatewayApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        SmsResultReceiver.register(this)
     }
 }
 

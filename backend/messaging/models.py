@@ -148,6 +148,10 @@ class SmsMessage(models.Model):
     dispatched_at = models.DateTimeField(null=True, blank=True)
     acked_at = models.DateTimeField(null=True, blank=True)
     sent_at = models.DateTimeField(null=True, blank=True)
+    sent_unconfirmed = models.BooleanField(
+        default=False,
+        help_text="The node handed it to the network but Android never confirmed the send.",
+    )
     delivered_at = models.DateTimeField(null=True, blank=True)
     failed_at = models.DateTimeField(null=True, blank=True)
 
@@ -191,7 +195,13 @@ class SmsMessage(models.Model):
     # see services.apply_node_status.
     # ------------------------------------------------------------------
     def apply_node_status(
-        self, status, attempts, error_code=None, error_message="", at=None
+        self,
+        status,
+        attempts,
+        error_code=None,
+        error_message="",
+        at=None,
+        unconfirmed=False,
     ) -> bool:
         """Apply a node status update. Returns True if the row changed.
 
@@ -207,6 +217,10 @@ class SmsMessage(models.Model):
 
         if self.is_terminal:
             return False
+        if status == Status.SENT == self.status and self.sent_unconfirmed and not unconfirmed:
+            # The late confirmation of an unconfirmed send.
+            self.sent_unconfirmed = False
+            return True
         if status == self.status and attempts <= self.attempts:
             return False  # duplicate / stale replay
 
@@ -221,8 +235,10 @@ class SmsMessage(models.Model):
         self.attempts = max(self.attempts, attempts)
         if status == Status.SENT:
             self.sent_at = self.sent_at or at
+            self.sent_unconfirmed = bool(unconfirmed)
         elif status == Status.DELIVERED:
             self.sent_at = self.sent_at or at
+            self.sent_unconfirmed = False
             self.delivered_at = at
             self.error_code, self.error_message = None, ""
         elif status == Status.FAILED:

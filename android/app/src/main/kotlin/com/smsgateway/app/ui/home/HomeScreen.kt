@@ -144,7 +144,7 @@ fun HomeScreen(viewModel: HomeViewModel) {
         item { TestSendCard(state, viewModel) }
         item { SettingsCard(state.settings.ratePerMinute, viewModel::setRate) }
 
-        item { Text("Recent messages (${state.queueDepth} active)", style = MaterialTheme.typography.titleMedium) }
+        item { Text("Recent messages (${state.queueDepth} queued)", style = MaterialTheme.typography.titleMedium) }
         items(state.messages, key = { it.id }) { MessageRow(it) }
         item { Text("", Modifier.padding(16.dp)) }
     }
@@ -276,6 +276,6 @@ private fun MessageRow(m: OutboundMessage) {
 @Composable
 private fun statusColor(s: MessageStatus) = when (s) {
     MessageStatus.FAILED -> MaterialTheme.colorScheme.error
-    MessageStatus.DELIVERED, MessageStatus.SENT -> MaterialTheme.colorScheme.primary
+    MessageStatus.DELIVERED, MessageStatus.SENT, MessageStatus.SENT_UNCONFIRMED -> MaterialTheme.colorScheme.primary
     else -> MaterialTheme.colorScheme.onSurface
 }
