@@ -227,7 +227,7 @@ private fun SimsCard(state: HomeUiState) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("SIMs", style = MaterialTheme.typography.titleMedium)
             if (state.sims.isEmpty()) Text("None detected (grant phone state permission / insert a SIM)")
-            state.sims.forEach { Text("Slot ${it.slot}: ${it.carrier} (subscription ${it.subscriptionId})") }
+            state.sims.forEach { Text("Slot ${it.slot}: ${it.carrier}${it.number?.let { n -> " · $n" }.orEmpty()} (subscription ${it.subscriptionId})") }
         }
     }
 }

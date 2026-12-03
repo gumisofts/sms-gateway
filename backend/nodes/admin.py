@@ -43,6 +43,7 @@ class NodeSimInline(TabularInline):
     can_delete = False
     fields = (
         "slot",
+        "phone_number",
         "carrier",
         "label",
         "subscription_id",
@@ -223,6 +224,7 @@ class NodeAdmin(ModelAdmin):
 class NodeSimAdmin(ModelAdmin):
     list_display = (
         "display_sim",
+        "phone_number",
         "display_state",
         "display_usage",
         "rate_per_minute",
@@ -233,9 +235,15 @@ class NodeSimAdmin(ModelAdmin):
         "last_success_at",
     )
     list_display_links = ("display_sim",)
-    list_editable = ("rate_per_minute", "daily_limit", "is_enabled")
+    list_editable = ("phone_number", "rate_per_minute", "daily_limit", "is_enabled")
     list_filter = ("is_enabled", "is_present", "carrier", "node__connected")
-    search_fields = ("node__node_id", "node__device_name", "carrier", "label")
+    search_fields = (
+        "node__node_id",
+        "node__device_name",
+        "carrier",
+        "label",
+        "phone_number",
+    )
     list_select_related = ("node",)
     list_per_page = 100
     actions = ["resume_sims", "enable_sims", "disable_sims"]
@@ -251,7 +259,19 @@ class NodeSimAdmin(ModelAdmin):
         "last_error",
     )
     fieldsets = (
-        (None, {"fields": ("node", "slot", "carrier", "subscription_id", "label")}),
+        (
+            None,
+            {
+                "fields": (
+                    "node",
+                    "slot",
+                    "phone_number",
+                    "carrier",
+                    "subscription_id",
+                    "label",
+                )
+            },
+        ),
         (
             "Sending lane",
             {

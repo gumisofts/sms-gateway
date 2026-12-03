@@ -20,12 +20,24 @@ class NodeDisabled(Exception):
     pass
 
 
+def _reported_number(sim: dict) -> str:
+    """The SIM's own number as the phone reported it, E.164 when it parses."""
+    from messaging.bulk import normalize_number
+
+    raw = str(sim.get("number") or "").strip()
+    if not raw:
+        return ""
+    return (normalize_number(raw) or raw)[:32]
+
+
 def sync_sims(node: Node, sims: list[dict]) -> None:
     """Make the node's SIM rows match the reported list (keyed by slot).
 
     Rows are never deleted here: a SIM missing from the report is marked
     ``is_present=False`` so its admin settings and pause state survive. A
-    different subscription in a slot means a swapped SIM: its health resets.
+    different subscription in a slot means a swapped SIM: its health resets
+    and its phone number is replaced by the reported one. Otherwise a reported
+    number only fills an empty ``phone_number``, so one typed in the admin stays.
     """
     seen = []
     for sim in sims or []:
@@ -34,6 +46,7 @@ def sync_sims(node: Node, sims: list[dict]) -> None:
             continue
         seen.append(slot)
         subscription_id = sim.get("subscriptionId")
+        number = _reported_number(sim)
         row = NodeSim.objects.filter(node=node, slot=slot).first()
         if row is None:
             NodeSim.objects.create(
@@ -41,6 +54,7 @@ def sync_sims(node: Node, sims: list[dict]) -> None:
                 slot=slot,
                 subscription_id=subscription_id,
                 carrier=sim.get("carrier") or "",
+                phone_number=number,
             )
             continue
         if row.subscription_id != subscription_id:
@@ -48,6 +62,9 @@ def sync_sims(node: Node, sims: list[dict]) -> None:
             row.paused_until = None
             row.pause_reason = ""
             row.last_error = ""
+            row.phone_number = number
+        elif number and not row.phone_number:
+            row.phone_number = number
         row.subscription_id = subscription_id
         row.carrier = sim.get("carrier") or ""
         row.is_present = True

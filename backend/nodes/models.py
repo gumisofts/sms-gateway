@@ -94,6 +94,14 @@ class NodeSim(models.Model):
     label = models.CharField(
         max_length=64, blank=True, help_text="Optional name, e.g. the SIM's number."
     )
+    phone_number = models.CharField(
+        max_length=32,
+        blank=True,
+        help_text=(
+            "The SIM's own number. Filled in from the phone when Android knows it "
+            "(many SIMs do not store it); otherwise type it here."
+        ),
+    )
 
     is_present = models.BooleanField(
         default=True, help_text="Reported by the phone in its last update."
@@ -130,8 +138,10 @@ class NodeSim(models.Model):
 
     def __str__(self):
         name = self.label or self.carrier or "SIM"
+        number = f" {self.phone_number}" if self.phone_number else ""
         return (
-            f"{self.node.device_name or self.node.node_id} / {name} (slot {self.slot})"
+            f"{self.node.device_name or self.node.node_id} / {name}{number} "
+            f"(slot {self.slot})"
         )
 
     @property

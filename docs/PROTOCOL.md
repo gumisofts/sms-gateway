@@ -17,11 +17,15 @@ Request:
   "androidVersion": "15",
   "sdkInt": 35,
   "appVersion": "0.1.0",
-  "sims": [{ "slot": 0, "subscriptionId": 3, "carrier": "Vodafone" }],
+  "sims": [{ "slot": 0, "subscriptionId": 3, "carrier": "Vodafone", "number": "+251911223344" }],
   "previousNodeId": "node-123",
   "registrationKey": "optional shared secret"
 }
 ```
+
+A SIM's `number` is optional: nodes send it only when Android knows the SIM's own number (it needs
+the READ_PHONE_NUMBERS permission, and many SIMs do not store it). The backend keeps a number typed in
+the admin and only fills an empty one, or replaces it when a different SIM appears in the slot.
 
 `previousNodeId` and `registrationKey` are omitted when empty. The backend decides how to authorise
 registration (e.g. a pre-shared key) and may reuse the node record for `previousNodeId`.
@@ -125,7 +129,7 @@ happen while offline (e.g. you may see `sent` straight after `queued`). The back
 
 ```json
 { "type": "heartbeat", "batteryPercent": 81, "charging": false, "signalLevel": 3,
-  "sims": [{ "slot": 0, "subscriptionId": 3, "carrier": "Vodafone" }],
+  "sims": [{ "slot": 0, "subscriptionId": 3, "carrier": "Vodafone", "number": "+251911223344" }],
   "queueDepth": 2, "ratePerMinute": 20, "timestamp": 1760000000000,
   "smsLimit": { "raised": true, "maxCount": 100000, "intervalMs": 60000 } }
 ```

@@ -134,6 +134,49 @@ class NodeAdminApiTests(TestCase):
         self.assertEqual(client.post("/api/nodes/nope/disable/").status_code, 404)
 
 
+class SimPhoneNumberTests(TestCase):
+    def setUp(self):
+        self.node = make_node(sims=())
+
+    def sync(self, number=None, subscription_id=3):
+        sim = {"slot": 0, "subscriptionId": subscription_id, "carrier": "Ethio"}
+        if number is not None:
+            sim["number"] = number
+        services.sync_sims(self.node, [sim])
+        return self.node.sims.get(slot=0)
+
+    def test_reported_number_is_stored_normalized(self):
+        self.assertEqual(self.sync("0911223344").phone_number, "+251911223344")
+
+    def test_no_number_reported_leaves_it_blank(self):
+        self.assertEqual(self.sync().phone_number, "")
+
+    def test_typed_number_is_kept(self):
+        sim = self.sync()
+        sim.phone_number = "+251922000000"
+        sim.save()
+        self.assertEqual(self.sync("0911223344").phone_number, "+251922000000")
+        self.assertEqual(self.sync().phone_number, "+251922000000")
+
+    def test_reported_number_fills_an_empty_one(self):
+        self.sync()
+        self.assertEqual(self.sync("+251911223344").phone_number, "+251911223344")
+
+    def test_swapped_sim_takes_the_new_number(self):
+        self.sync("0911223344")
+        self.assertEqual(
+            self.sync("0700112233", subscription_id=9).phone_number, "+251700112233"
+        )
+        self.assertEqual(self.sync(subscription_id=10).phone_number, "")
+
+    def test_shown_in_admin_sim_list(self):
+        self.sync("0911223344")
+        client = self.client
+        client.force_login(make_user(staff=True, is_superuser=True))
+        html = client.get("/admin/nodes/nodesim/").content.decode()
+        self.assertIn("+251911223344", html)
+
+
 class StaleSweepTests(TestCase):
     def test_marks_silent_nodes_offline(self):
         old = timezone.now() - timedelta(minutes=10)

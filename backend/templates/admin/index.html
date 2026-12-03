@@ -135,7 +135,7 @@
                         {% for row in sim_rows %}
                             <tr>
                                 <td class="border-b border-base-200 dark:border-base-800 px-6 py-2">
-                                    <a class="text-primary-600 dark:text-primary-500" href="{{ row.url }}">{{ row.sim.label|default:row.sim.carrier|default:"SIM" }} · slot {{ row.sim.slot }}</a>
+                                    <a class="text-primary-600 dark:text-primary-500" href="{{ row.url }}">{{ row.sim.label|default:row.sim.carrier|default:"SIM" }} · slot {{ row.sim.slot }}</a>{% if row.sim.phone_number %} <span class="tabular-nums">{{ row.sim.phone_number }}</span>{% endif %}
                                     <div class="text-xs text-font-subtle-light dark:text-font-subtle-dark">{{ row.sim.node.device_name|default:row.sim.node.node_id }}{% if not row.online %} · offline{% endif %}</div>
                                 </td>
                                 <td class="border-b border-base-200 dark:border-base-800 px-3 py-2">

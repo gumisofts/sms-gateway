@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 fun requiredPermissions(): List<String> = buildList {
     add(Manifest.permission.SEND_SMS)
     add(Manifest.permission.READ_PHONE_STATE)
+    add(Manifest.permission.READ_PHONE_NUMBERS) // optional: lets the backend show each SIM's number
     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
 }
 
@@ -26,6 +27,7 @@ fun Context.ignoringBatteryOptimizations(): Boolean =
 fun permissionLabel(permission: String): String = when (permission.substringAfterLast('.')) {
     "SEND_SMS" -> "Send SMS"
     "READ_PHONE_STATE" -> "Phone state (SIM info)"
+    "READ_PHONE_NUMBERS" -> "Phone numbers (show each SIM's number)"
     "POST_NOTIFICATIONS" -> "Notifications"
     else -> permission.substringAfterLast('.')
 }

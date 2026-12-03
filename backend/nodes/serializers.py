@@ -12,6 +12,9 @@ class NodeRegisterRequestSerializer(serializers.Serializer):
         carrier = serializers.CharField(
             required=False, allow_blank=True, allow_null=True, max_length=255
         )
+        number = serializers.CharField(
+            required=False, allow_blank=True, allow_null=True, max_length=40
+        )
 
     deviceName = serializers.CharField(max_length=255, allow_blank=True)
     manufacturer = serializers.CharField(max_length=255, allow_blank=True)
@@ -42,6 +45,7 @@ class NodeSimSerializer(serializers.ModelSerializer):
             "subscription_id",
             "carrier",
             "label",
+            "phone_number",
             "is_present",
             "is_enabled",
             "rate_per_minute",

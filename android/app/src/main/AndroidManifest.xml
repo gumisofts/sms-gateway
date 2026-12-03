@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <!-- Optional: reports each SIM's own number to the backend when the SIM stores it. -->
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS" />
     <!-- Granted with the default SMS app role (opt-in, see sms/DefaultSmsApp.kt). -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.READ_SMS" />
