@@ -286,6 +286,13 @@ MESSAGE_BULK_MAX = int(os.getenv("DJANGO_MESSAGE_BULK_MAX", 500))
 # SMS parts, which is what carriers count. 0 = unlimited.
 SIM_DEFAULT_RATE_PER_MINUTE = int(os.getenv("DJANGO_SIM_DEFAULT_RATE_PER_MINUTE", 10))
 SIM_DEFAULT_DAILY_LIMIT = int(os.getenv("DJANGO_SIM_DEFAULT_DAILY_LIMIT", 1000))
+# Backpressure: a SIM gets no new messages while it already has this many
+# waiting on its phone (or two minutes' worth of its rate, if more). The rest
+# stay pending on the server, where any free SIM can take them.
+SIM_MAX_BACKLOG = int(os.getenv("DJANGO_SIM_MAX_BACKLOG", 50))
+# Messages handed to a phone longer ago than this no longer count as its
+# backlog (e.g. the phone was reset and lost them).
+SIM_BACKLOG_WINDOW_HOURS = int(os.getenv("DJANGO_SIM_BACKLOG_WINDOW_HOURS", 24))
 # This many failed messages in a row on one SIM pause it (likely carrier block)
 # for SIM_PAUSE_MINUTES. 0 disables auto-pause.
 SIM_PAUSE_AFTER_FAILURES = int(os.getenv("DJANGO_SIM_PAUSE_AFTER_FAILURES", 5))

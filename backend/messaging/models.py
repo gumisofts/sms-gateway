@@ -217,7 +217,11 @@ class SmsMessage(models.Model):
 
         if self.is_terminal:
             return False
-        if status == Status.SENT == self.status and self.sent_unconfirmed and not unconfirmed:
+        if (
+            status == Status.SENT == self.status
+            and self.sent_unconfirmed
+            and not unconfirmed
+        ):
             # The late confirmation of an unconfirmed send.
             self.sent_unconfirmed = False
             return True

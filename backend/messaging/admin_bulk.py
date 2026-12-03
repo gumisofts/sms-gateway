@@ -11,18 +11,19 @@ from django.urls import reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 from unfold.decorators import action, display
-from unfold.widgets import (UnfoldAdminCheckboxSelectMultipleWidget,
-                            UnfoldAdminFileFieldWidget,
-                            UnfoldAdminSelect2MultipleWidget,
-                            UnfoldAdminTextareaWidget,
-                            UnfoldBooleanSwitchWidget)
+from unfold.widgets import (
+    UnfoldAdminCheckboxSelectMultipleWidget,
+    UnfoldAdminFileFieldWidget,
+    UnfoldAdminSelect2MultipleWidget,
+    UnfoldAdminTextareaWidget,
+    UnfoldBooleanSwitchWidget,
+)
 
 from auth.roles import can_view_all
 from nodes.models import Node
 
 from . import bulk, services
-from .models import (IN_FLIGHT, Contact, ContactGroup, SmsBatch, SmsMessage,
-                     Status)
+from .models import IN_FLIGHT, Contact, ContactGroup, SmsBatch, SmsMessage, Status
 
 MAX_CSV_BYTES = 10 * 1024 * 1024
 

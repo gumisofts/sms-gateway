@@ -121,7 +121,9 @@ class StatusRuleTests(TestCase):
 
         other = make_message(node=self.node, status=Status.DISPATCHED)
         data = {"id": str(other.id), "attempts": 1}
-        services.apply_node_status(self.node, {**data, "status": "sent", "unconfirmed": True})
+        services.apply_node_status(
+            self.node, {**data, "status": "sent", "unconfirmed": True}
+        )
         self.assertTrue(
             services.apply_node_status(
                 self.node, {**data, "status": "failed", "errorCode": 1, "partsSent": 0}
@@ -209,7 +211,7 @@ class DispatcherTests(TestCase):
     def test_simless_node_at_its_rate_is_skipped(self):
         # Nodes without SIM info are one lane paced by the node's own rate.
         limited = make_node(rate_per_minute=2, sims=())
-        other = make_node(queue_depth=50, sims=())
+        other = make_node(queue_depth=20, sims=())  # busier, but under its backlog cap
         owner = make_user()
         for _ in range(2):
             make_message(

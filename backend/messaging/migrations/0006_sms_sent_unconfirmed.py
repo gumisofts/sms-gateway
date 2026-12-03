@@ -6,13 +6,16 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('messaging', '0005_contacts'),
+        ("messaging", "0005_contacts"),
     ]
 
     operations = [
         migrations.AddField(
-            model_name='smsmessage',
-            name='sent_unconfirmed',
-            field=models.BooleanField(default=False, help_text='The node handed it to the network but Android never confirmed the send.'),
+            model_name="smsmessage",
+            name="sent_unconfirmed",
+            field=models.BooleanField(
+                default=False,
+                help_text="The node handed it to the network but Android never confirmed the send.",
+            ),
         ),
     ]

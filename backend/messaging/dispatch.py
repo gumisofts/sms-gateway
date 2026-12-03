@@ -18,7 +18,7 @@ from nodes.channels import send_sms_event, send_to_node
 from nodes.models import Node, NodeSim
 
 from . import services
-from .models import SmsMessage, Status
+from .models import IN_FLIGHT, SmsMessage, Status
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,29 @@ def sim_usage(sim_ids, now=None) -> tuple[dict, dict]:
     )
 
 
+def max_backlog(rate_per_minute: int) -> int:
+    """Messages a lane may have waiting on its phone: two minutes of its rate,
+    at least SIM_MAX_BACKLOG (also for unlimited lanes, rate 0)."""
+    return max(settings.SIM_MAX_BACKLOG, 2 * max(rate_per_minute or 0, 0))
+
+
+def _held_by(field: str, ids, now) -> dict:
+    """Messages handed to a phone and not finished yet, grouped by sim/node."""
+    if not ids:
+        return {}
+    since = now - timedelta(hours=settings.SIM_BACKLOG_WINDOW_HOURS)
+    return dict(
+        SmsMessage.objects.filter(
+            **{f"{field}_id__in": ids},
+            status__in=IN_FLIGHT,
+            dispatched_at__gte=since,
+        )
+        .values(field)
+        .annotate(c=Count("id"))
+        .values_list(field, "c")
+    )
+
+
 def _has_room(used: int, limit: int, parts: int) -> bool:
     """0 = unlimited. A message bigger than the whole limit still fits an idle lane."""
     if not limit:
@@ -98,6 +121,11 @@ def pick_lane(
     unpaused SIM has its own parts-per-minute rate and daily cap. Nodes that
     reported no SIMs (e.g. no phone-state permission) are a single lane on
     the default SIM, paced by the node's own reported rate.
+
+    Backpressure: a lane with ``max_backlog`` messages already waiting on its
+    phone gets nothing new, and neither does a phone whose own reported queue
+    is that full. A slow phone then builds no backlog (and never hits its
+    queue_full limit); the waiting messages stay pending for any free lane.
     """
     nodes = list(eligible_nodes(message, allow_tried).prefetch_related("sims"))
     if not nodes:
@@ -115,19 +143,27 @@ def pick_lane(
     )
     sims = [s for n in nodes for s in n.sims.all() if s.is_present]
     sim_minute, sim_today = sim_usage([s.pk for s in sims], now)
+    sim_held = _held_by("sim", [s.pk for s in sims], now)
     node_minute = _parts_by("node", node_ids, now - timedelta(minutes=1))
+    node_held = _held_by("node", node_ids, now)
 
     best = None
     for node in nodes:
         load = node.queue_depth + unacked.get(node.pk, 0)
         present = [s for s in node.sims.all() if s.is_present]
         if present:
+            usable = [s for s in present if s.is_enabled and not s.is_paused(now)]
+            # The phone's own count (heartbeat) also covers messages the server
+            # no longer tracks as waiting there.
+            node_cap = sum(max_backlog(s.effective_rate_per_minute) for s in usable)
+            if load >= node_cap:
+                continue
             lanes = []
-            for sim in present:
-                if (
-                    not sim.is_enabled
-                    or sim.is_paused(now)
-                    or not _sim_matches(message, sim)
+            for sim in usable:
+                if not _sim_matches(message, sim):
+                    continue
+                if sim_held.get(sim.pk, 0) >= max_backlog(
+                    sim.effective_rate_per_minute
                 ):
                     continue
                 minute = sim_minute.get(sim.pk, 0)
@@ -138,6 +174,9 @@ def pick_lane(
                     continue
                 lanes.append(((load, minute, today, node.pk, sim.slot), sim))
         else:
+            cap = max_backlog(node.rate_per_minute)
+            if load >= cap or node_held.get(node.pk, 0) >= cap:
+                continue
             minute = node_minute.get(node.pk, 0)
             if not _has_room(minute, node.rate_per_minute, parts):
                 continue

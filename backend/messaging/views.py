@@ -13,12 +13,18 @@ from rest_framework.response import Response
 from . import bulk, contacts, services
 from .filters import SmsMessageFilter
 from .models import ApiKey, Contact, ContactGroup, SmsBatch, SmsMessage
-from .serializers import (ApiKeyCreatedSerializer, ApiKeySerializer,
-                          ContactGroupSerializer,
-                          ContactImportResultSerializer,
-                          ContactImportSerializer, ContactSendResultSerializer,
-                          ContactSendSerializer, ContactSerializer,
-                          SmsMessageCreateSerializer, SmsMessageSerializer)
+from .serializers import (
+    ApiKeyCreatedSerializer,
+    ApiKeySerializer,
+    ContactGroupSerializer,
+    ContactImportResultSerializer,
+    ContactImportSerializer,
+    ContactSendResultSerializer,
+    ContactSendSerializer,
+    ContactSerializer,
+    SmsMessageCreateSerializer,
+    SmsMessageSerializer,
+)
 
 
 class MessagePagination(PageNumberPagination):

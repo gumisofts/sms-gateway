@@ -189,6 +189,107 @@ class LaneTests(TestCase):
         self.assertEqual(len(calls), dispatch.DISPATCH_MAX_MISSES)
 
 
+@override_settings(
+    SIM_DEFAULT_RATE_PER_MINUTE=0,
+    SIM_DEFAULT_DAILY_LIMIT=0,
+    SIM_MAX_BACKLOG=3,
+    SIM_BACKLOG_WINDOW_HOURS=24,
+)
+class BacklogTests(TestCase):
+    """A phone that sends slowly must not pile up messages (queue_full loop)."""
+
+    def setUp(self):
+        self.owner = make_user()
+
+    def dispatch(self, message):
+        with self.captureOnCommitCallbacks(execute=True):
+            result = dispatch.dispatch_message(message.id)
+        message.refresh_from_db()
+        return result
+
+    def held(self, sim, count, status=Status.QUEUED, when=None):
+        for _ in range(count):
+            make_message(
+                self.owner,
+                node=sim.node,
+                sim=sim,
+                status=status,
+                acked_at=timezone.now(),
+                dispatched_at=when or timezone.now(),
+            )
+
+    def test_full_sim_gets_nothing_new_other_sim_does(self):
+        node = make_node(sims=((0, 3), (1, 4)))
+        sim0, sim1 = node.sims.order_by("slot")
+        self.held(sim0, 3)
+        message = make_message(self.owner)
+        self.assertTrue(self.dispatch(message))
+        self.assertEqual(message.sim, sim1)
+        self.held(sim1, 2)  # 3 with the one just dispatched
+        message = make_message(self.owner)
+        self.assertFalse(self.dispatch(message))
+        self.assertEqual(message.status, Status.PENDING)
+
+    def test_sending_and_dispatched_count_finished_do_not(self):
+        node = make_node(sims=((0, 3),))
+        sim = node.sims.get()
+        self.held(sim, 1, Status.SENDING)
+        self.held(sim, 1, Status.DISPATCHED)
+        self.held(sim, 5, Status.SENT)
+        self.held(sim, 5, Status.FAILED)
+        self.assertTrue(self.dispatch(make_message(self.owner)))  # 3rd held
+        self.assertFalse(self.dispatch(make_message(self.owner)))
+
+    def test_phone_reported_queue_blocks_the_phone(self):
+        # e.g. 5000 messages queued on the phone from before backpressure.
+        node = make_node(sims=((0, 3), (1, 4)), queue_depth=6)
+        self.assertFalse(self.dispatch(make_message(self.owner)))
+        node.queue_depth = 5
+        node.save()
+        self.assertTrue(self.dispatch(make_message(self.owner)))
+
+    def test_backlog_scales_with_the_rate(self):
+        node = make_node(sims=((0, 3),))
+        sim = node.sims.get()
+        sim.rate_per_minute = 5  # two minutes' worth = 10 > SIM_MAX_BACKLOG
+        sim.save()
+        self.held(sim, 9, when=timezone.now() - timedelta(minutes=5))
+        self.assertTrue(self.dispatch(make_message(self.owner)))
+        self.assertFalse(self.dispatch(make_message(self.owner)))
+
+    def test_old_backlog_stops_counting(self):
+        node = make_node(sims=((0, 3),))
+        self.held(node.sims.get(), 3, when=timezone.now() - timedelta(hours=25))
+        self.assertTrue(self.dispatch(make_message(self.owner)))
+
+    def test_node_without_sims_has_a_backlog_too(self):
+        node = make_node(sims=())
+        for _ in range(3):
+            make_message(
+                self.owner,
+                node=node,
+                status=Status.QUEUED,
+                dispatched_at=timezone.now(),
+            )
+        self.assertFalse(self.dispatch(make_message(self.owner)))
+
+    def test_pending_message_waits_instead_of_bouncing(self):
+        """The old loop: push, queue_full reject, push again until it fails."""
+        node = make_node(sims=((0, 3),), queue_depth=5000)
+        message = make_message(self.owner)
+        for _ in range(10):
+            with self.captureOnCommitCallbacks(execute=True):
+                dispatch.dispatch_pending()
+        message.refresh_from_db()
+        self.assertEqual(message.status, Status.PENDING)
+        self.assertEqual(message.dispatch_attempts, 0)
+        self.assertIsNone(message.node)
+        node.queue_depth = 0
+        node.save()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(dispatch.dispatch_pending(), 1)
+
+
 @override_settings(SIM_PAUSE_AFTER_FAILURES=3, SIM_PAUSE_MINUTES=30)
 class SimHealthTests(TestCase):
     def setUp(self):
